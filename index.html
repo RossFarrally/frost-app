@@ -84,6 +84,31 @@
       <p id="status-message" class="status-message" role="alert"></p>
     </form>
 
+    <section class="alerts-card" aria-label="Daily frost alerts">
+      <div class="alerts-header">
+        <div>
+          <h2 class="alerts-title">Daily Frost Alerts</h2>
+          <p id="alert-hint" class="alerts-hint">Only pings you when frost or ice is forecast.</p>
+        </div>
+        <span id="alert-status-pill" class="status-pill">Off</span>
+      </div>
+
+      <div class="schedule-picker" role="group" aria-label="Alert schedule">
+        <button type="button" class="schedule-btn active" data-schedule="evening">8:00 PM</button>
+        <button type="button" class="schedule-btn" data-schedule="morning">6:00 AM</button>
+        <button type="button" class="schedule-btn" data-schedule="both">Both</button>
+      </div>
+
+      <button type="button" id="enable-alerts-btn" class="secondary-btn">Turn On Alerts</button>
+
+      <div id="active-alert-actions" class="alert-actions-row hidden">
+        <button type="button" id="test-alert-btn" class="secondary-btn">Send Test Alert</button>
+        <button type="button" id="disable-alerts-btn" class="ghost-btn">Turn Off</button>
+      </div>
+
+      <p id="alert-message" class="alert-message" aria-live="polite"></p>
+    </section>
+
     <footer class="app-footer">
       Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) · Postcodes by <a href="https://postcodes.io/" target="_blank" rel="noopener">Postcodes.io</a>
     </footer>

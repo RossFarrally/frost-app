@@ -1,3 +1,6 @@
+const WORKER_URL = "https://deice-alerts.ross-farrally.workers.dev";
+const VAPID_PUBLIC_KEY = "BI_104znlJgNey7ej6so0dyDNMsFS3M9FF8W-gsU6Z5xVgEcaAaEjAc1G_MfcFLrm2paS28ieGrrsEcZmUURSuE";
+
 const elements = {
   body: document.body,
   particles: document.getElementById("frost-particles"),
@@ -15,8 +18,20 @@ const elements = {
   metricTemp: document.getElementById("metric-temp"),
   metricDew: document.getElementById("metric-dew"),
   metricCloud: document.getElementById("metric-cloud"),
-  metricWind: document.getElementById("metric-wind")
+  metricWind: document.getElementById("metric-wind"),
+  alertHint: document.getElementById("alert-hint"),
+  alertStatusPill: document.getElementById("alert-status-pill"),
+  scheduleButtons: document.querySelectorAll(".schedule-btn"),
+  enableAlertsBtn: document.getElementById("enable-alerts-btn"),
+  activeAlertActions: document.getElementById("active-alert-actions"),
+  testAlertBtn: document.getElementById("test-alert-btn"),
+  disableAlertsBtn: document.getElementById("disable-alerts-btn"),
+  alertMessage: document.getElementById("alert-message")
 };
+
+let lastLocation = null;
+let selectedSchedule = "evening";
+let activeSubscription = null;
 
 function createParticles() {
   const count = 26;
@@ -42,15 +57,52 @@ function saveSettings(postcode, departure) {
   }
 }
 
+function saveSchedule(schedule) {
+  try {
+    localStorage.setItem("deice_schedule", schedule);
+  } catch (err) {
+    /* Ignore storage errors */
+  }
+}
+
+function saveSyncedAlertMeta(postcode, departure) {
+  try {
+    localStorage.setItem("deice_alert_postcode", postcode);
+    localStorage.setItem("deice_alert_departure", departure);
+  } catch (err) {
+    /* Ignore storage errors */
+  }
+}
+
 function loadSettings() {
   try {
     return {
       postcode: localStorage.getItem("frostcheck_postcode") || "",
-      departure: localStorage.getItem("frostcheck_departure") || "07:30"
+      departure: localStorage.getItem("frostcheck_departure") || "07:30",
+      schedule: localStorage.getItem("deice_schedule") || "evening",
+      alertPostcode: localStorage.getItem("deice_alert_postcode") || "",
+      alertDeparture: localStorage.getItem("deice_alert_departure") || ""
     };
   } catch (err) {
-    return { postcode: "", departure: "07:30" };
+    return {
+      postcode: "",
+      departure: "07:30",
+      schedule: "evening",
+      alertPostcode: "",
+      alertDeparture: ""
+    };
   }
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
 }
 
 function formatDateYMD(dateObj) {
@@ -110,7 +162,6 @@ async function lookupUKPostcode(rawInput) {
     }
   }
 
-  /* Fall back to outward code (first half of postcode, e.g. SW1A) */
   response = await fetch(`https://api.postcodes.io/outcodes/${encodeURIComponent(cleaned)}`);
   if (response.ok) {
     const data = await response.json();
@@ -257,7 +308,6 @@ function evaluateFrostRisk(weatherData, departureTime) {
     reason = `Chilly overnight (${coldest.temp.toFixed(1)}°C), but heavy cloud cover (${Math.round(coldest.cloud)}%) acts like a blanket and should stop frost forming.`;
   }
 
-  /* Check for early-morning thaw before departure */
   const lastTwo = hours.slice(-2);
   const likelyThawing =
     verdict === "yes" &&
@@ -305,13 +355,238 @@ function renderResult(result, locationText) {
   }
 }
 
-async function runLiveCheck(postcode, departure) {
+function setAlertMessage(text, isError = false) {
+  elements.alertMessage.textContent = text;
+  elements.alertMessage.classList.toggle("error", isError);
+}
+
+function setScheduleUI(schedule) {
+  selectedSchedule = schedule;
+  elements.scheduleButtons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.schedule === schedule);
+  });
+}
+
+function updateAlertsUI(isActive) {
+  elements.alertStatusPill.textContent = isActive ? "Active" : "Off";
+  elements.alertStatusPill.classList.toggle("active", isActive);
+  elements.enableAlertsBtn.classList.toggle("hidden", isActive);
+  elements.activeAlertActions.classList.toggle("hidden", !isActive);
+}
+
+function isRunningStandalone() {
+  return (
+    window.navigator.standalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches
+  );
+}
+
+function isIOSDevice() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent);
+}
+
+async function resolveCurrentLocation() {
+  const typed = elements.postcodeInput.value.trim().toUpperCase().replace(/\s+/g, "");
+  if (!typed) {
+    throw new Error("Please enter your UK postcode above first.");
+  }
+
+  if (lastLocation) {
+    const cached = lastLocation.label.toUpperCase().replace(/\s+/g, "");
+    if (cached === typed) {
+      return lastLocation;
+    }
+  }
+
+  const loc = await lookupUKPostcode(typed);
+  lastLocation = loc;
+  elements.postcodeInput.value = loc.label;
+  saveSettings(loc.label, elements.departureInput.value);
+  return loc;
+}
+
+async function syncSubscriptionToWorker(subscription, location, departure, schedule) {
+  const response = await fetch(`${WORKER_URL}/subscribe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      subscription: subscription.toJSON(),
+      postcode: location.label,
+      lat: location.lat,
+      lon: location.lon,
+      departure,
+      schedule
+    })
+  });
+
+  const data = await response.json();
+  if (!response.ok || !data.ok) {
+    throw new Error(data.error || "Could not save alert settings.");
+  }
+
+  saveSyncedAlertMeta(location.label, departure);
+  return data;
+}
+
+async function enableAlerts() {
+  setAlertMessage("");
+
+  if (!elements.postcodeInput.value.trim()) {
+    setAlertMessage("Enter your UK postcode above first.", true);
+    return;
+  }
+
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    if (isIOSDevice() && !isRunningStandalone()) {
+      setAlertMessage("Open De-Ice? from your iPhone Home Screen icon to enable alerts.", true);
+    } else {
+      setAlertMessage("Push alerts are not supported in this browser.", true);
+    }
+    return;
+  }
+
+  elements.enableAlertsBtn.disabled = true;
+  elements.enableAlertsBtn.textContent = "Turning on alerts...";
+
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      setAlertMessage("Permission denied. Enable notifications in Settings → Notifications → De-Ice?.", true);
+      return;
+    }
+
+    const location = await resolveCurrentLocation();
+    const reg = await navigator.serviceWorker.ready;
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+    }
+
+    const result = await syncSubscriptionToWorker(
+      sub,
+      location,
+      elements.departureInput.value,
+      selectedSchedule
+    );
+
+    activeSubscription = sub;
+    updateAlertsUI(true);
+
+    if (result.pushOk) {
+      setAlertMessage("Alerts active — check for your confirmation notification!");
+    } else {
+      setAlertMessage(`Alerts saved (push status ${result.pushStatus}). Try Send Test Alert.`, true);
+    }
+  } catch (error) {
+    setAlertMessage(error.message || "Could not turn on alerts.", true);
+  } finally {
+    elements.enableAlertsBtn.disabled = false;
+    elements.enableAlertsBtn.textContent = "Turn On Alerts";
+  }
+}
+
+async function disableAlerts() {
+  setAlertMessage("");
+  elements.disableAlertsBtn.disabled = true;
+  elements.disableAlertsBtn.textContent = "Turning off...";
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+
+    if (sub) {
+      await fetch(`${WORKER_URL}/unsubscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: sub.endpoint })
+      }).catch(() => {});
+
+      await sub.unsubscribe();
+    }
+
+    activeSubscription = null;
+    updateAlertsUI(false);
+    setAlertMessage("Daily alerts turned off.");
+  } catch (error) {
+    setAlertMessage(error.message || "Could not turn off alerts.", true);
+  } finally {
+    elements.disableAlertsBtn.disabled = false;
+    elements.disableAlertsBtn.textContent = "Turn Off";
+  }
+}
+
+async function sendTestAlert() {
+  setAlertMessage("");
+  elements.testAlertBtn.disabled = true;
+  elements.testAlertBtn.textContent = "Sending...";
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      activeSubscription = null;
+      updateAlertsUI(false);
+      setAlertMessage("Please turn on alerts first.", true);
+      return;
+    }
+
+    const response = await fetch(`${WORKER_URL}/test-push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: sub.endpoint })
+    });
+
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || `Push rejected (status ${data.status}).`);
+    }
+
+    setAlertMessage("Test alert sent! Check your notifications.");
+  } catch (error) {
+    setAlertMessage(error.message || "Could not send test alert.", true);
+  } finally {
+    elements.testAlertBtn.disabled = false;
+    elements.testAlertBtn.textContent = "Send Test Alert";
+  }
+}
+
+async function initPushState() {
+  if (isIOSDevice() && !isRunningStandalone()) {
+    elements.alertHint.textContent =
+      "Add De-Ice? to your Home Screen via Safari Share menu to enable iPhone alerts.";
+  }
+
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return;
+  }
+
+  if (window.location.protocol !== "https:" && window.location.hostname !== "localhost") {
+    return;
+  }
+
+  try {
+    await navigator.serviceWorker.register("./sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    const existingSub = await reg.pushManager.getSubscription();
+    activeSubscription = existingSub;
+    updateAlertsUI(Boolean(existingSub));
+  } catch (err) {
+    /* Ignore service worker registration errors */
+  }
+}
+
+async function runLiveCheck(postcode, departure, isManualSubmit = false) {
   elements.statusMessage.textContent = "";
   elements.checkBtn.disabled = true;
   elements.checkBtn.textContent = "Checking forecast...";
 
   try {
     const location = await lookupUKPostcode(postcode);
+    lastLocation = location;
     const weatherData = await fetchWeather(location.lat, location.lon);
     const result = evaluateFrostRisk(weatherData, departure);
     const locationText = `${location.label} · ${location.area}`;
@@ -319,6 +594,14 @@ async function runLiveCheck(postcode, departure) {
     saveSettings(location.label, departure);
     elements.postcodeInput.value = location.label;
     renderResult(result, locationText);
+
+    if (isManualSubmit && activeSubscription) {
+      const prev = loadSettings();
+      if (prev.alertPostcode !== location.label || prev.alertDeparture !== departure) {
+        await syncSubscriptionToWorker(activeSubscription, location, departure, selectedSchedule);
+        setAlertMessage(`Alerts updated for ${location.label} (leaving ${departure}).`);
+      }
+    }
   } catch (error) {
     elements.statusMessage.textContent = error.message || "Something went wrong. Please try again.";
   } finally {
@@ -329,25 +612,49 @@ async function runLiveCheck(postcode, departure) {
 
 elements.form.addEventListener("submit", (event) => {
   event.preventDefault();
-  runLiveCheck(elements.postcodeInput.value, elements.departureInput.value);
+  runLiveCheck(elements.postcodeInput.value, elements.departureInput.value, true);
 });
+
+elements.scheduleButtons.forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const nextSchedule = btn.dataset.schedule;
+    if (nextSchedule === selectedSchedule) {
+      return;
+    }
+
+    setScheduleUI(nextSchedule);
+    saveSchedule(nextSchedule);
+
+    if (activeSubscription) {
+      try {
+        const location = await resolveCurrentLocation();
+        setAlertMessage("Updating alert schedule...");
+        await syncSubscriptionToWorker(
+          activeSubscription,
+          location,
+          elements.departureInput.value,
+          nextSchedule
+        );
+        setAlertMessage("Alert schedule updated!");
+      } catch (error) {
+        setAlertMessage(error.message || "Could not update schedule.", true);
+      }
+    }
+  });
+});
+
+elements.enableAlertsBtn.addEventListener("click", enableAlerts);
+elements.disableAlertsBtn.addEventListener("click", disableAlerts);
+elements.testAlertBtn.addEventListener("click", sendTestAlert);
 
 createParticles();
 
 const saved = loadSettings();
 elements.departureInput.value = saved.departure;
+setScheduleUI(saved.schedule);
 if (saved.postcode) {
   elements.postcodeInput.value = saved.postcode;
-  runLiveCheck(saved.postcode, saved.departure);
+  runLiveCheck(saved.postcode, saved.departure, false);
 }
 
-if (
-  "serviceWorker" in navigator &&
-  (window.location.protocol === "https:" || window.location.hostname === "localhost")
-) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
-      /* Registration is skipped if blocked by browser privacy settings */
-    });
-  });
-}
+initPushState();

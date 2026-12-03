@@ -382,3 +382,133 @@ body.theme-no .verdict-card {
 .app-footer a:hover {
   text-decoration: underline;
 }
+
+.alerts-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 22px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.alerts-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.alerts-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.alerts-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.status-pill {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.status-pill.active {
+  background: rgba(82, 227, 168, 0.16);
+  color: #79f2be;
+  border-color: rgba(82, 227, 168, 0.45);
+}
+
+.schedule-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.schedule-btn {
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(5, 10, 20, 0.4);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.schedule-btn.active {
+  background: rgba(126, 227, 255, 0.16);
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+
+.secondary-btn,
+.ghost-btn {
+  height: 44px;
+  border-radius: 12px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.2s ease;
+}
+
+.secondary-btn {
+  border: 1px solid var(--accent);
+  background: rgba(126, 227, 255, 0.14);
+  color: var(--text-main);
+}
+
+.ghost-btn {
+  border: 1px solid rgba(255, 140, 140, 0.35);
+  background: rgba(255, 110, 110, 0.1);
+  color: #ffb4b4;
+}
+
+.secondary-btn:active,
+.ghost-btn:active {
+  transform: scale(0.98);
+}
+
+.secondary-btn:disabled,
+.ghost-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.alert-actions-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 10px;
+}
+
+.hidden {
+  display: none;
+}
+
+.alert-message {
+  min-height: 16px;
+  font-size: 0.82rem;
+  color: #b7d7f5;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.alert-message.error {
+  color: #ff9c9c;
+}
