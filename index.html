@@ -88,15 +88,20 @@
       <div class="alerts-header">
         <div>
           <h2 class="alerts-title">Daily Frost Alerts</h2>
-          <p id="alert-hint" class="alerts-hint">Only pings you when frost or ice is forecast.</p>
+          <p id="alert-hint" class="alerts-hint">Pick up to two daily check times. Only pings when frost or ice is forecast.</p>
         </div>
         <span id="alert-status-pill" class="status-pill">Off</span>
       </div>
 
-      <div class="schedule-picker" role="group" aria-label="Alert schedule">
-        <button type="button" class="schedule-btn active" data-schedule="evening">8:00 PM</button>
-        <button type="button" class="schedule-btn" data-schedule="morning">6:00 AM</button>
-        <button type="button" class="schedule-btn" data-schedule="both">Both</button>
+      <div class="alert-times-row">
+        <div class="field">
+          <label for="alert-time-1">Alert 1</label>
+          <select id="alert-time-1" class="time-select"></select>
+        </div>
+        <div class="field">
+          <label for="alert-time-2">Alert 2 (Optional)</label>
+          <select id="alert-time-2" class="time-select"></select>
+        </div>
       </div>
 
       <button type="button" id="enable-alerts-btn" class="secondary-btn">Turn On Alerts</button>

@@ -21,7 +21,8 @@ const elements = {
   metricWind: document.getElementById("metric-wind"),
   alertHint: document.getElementById("alert-hint"),
   alertStatusPill: document.getElementById("alert-status-pill"),
-  scheduleButtons: document.querySelectorAll(".schedule-btn"),
+  alertTime1: document.getElementById("alert-time-1"),
+  alertTime2: document.getElementById("alert-time-2"),
   enableAlertsBtn: document.getElementById("enable-alerts-btn"),
   activeAlertActions: document.getElementById("active-alert-actions"),
   testAlertBtn: document.getElementById("test-alert-btn"),
@@ -30,7 +31,6 @@ const elements = {
 };
 
 let lastLocation = null;
-let selectedSchedule = "evening";
 let activeSubscription = null;
 
 function createParticles() {
@@ -48,6 +48,29 @@ function createParticles() {
   }
 }
 
+function populateAlertTimeOptions() {
+  const offOption = document.createElement("option");
+  offOption.value = "";
+  offOption.textContent = "Off";
+  elements.alertTime2.appendChild(offOption);
+
+  for (let hour = 0; hour < 24; hour += 1) {
+    for (let min = 0; min < 60; min += 15) {
+      const value = `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+
+      const opt1 = document.createElement("option");
+      opt1.value = value;
+      opt1.textContent = value;
+      elements.alertTime1.appendChild(opt1);
+
+      const opt2 = document.createElement("option");
+      opt2.value = value;
+      opt2.textContent = value;
+      elements.alertTime2.appendChild(opt2);
+    }
+  }
+}
+
 function saveSettings(postcode, departure) {
   try {
     localStorage.setItem("frostcheck_postcode", postcode);
@@ -57,9 +80,10 @@ function saveSettings(postcode, departure) {
   }
 }
 
-function saveSchedule(schedule) {
+function saveAlertTimes(time1, time2) {
   try {
-    localStorage.setItem("deice_schedule", schedule);
+    localStorage.setItem("deice_alert_time_1", time1);
+    localStorage.setItem("deice_alert_time_2", time2);
   } catch (err) {
     /* Ignore storage errors */
   }
@@ -79,7 +103,8 @@ function loadSettings() {
     return {
       postcode: localStorage.getItem("frostcheck_postcode") || "",
       departure: localStorage.getItem("frostcheck_departure") || "07:30",
-      schedule: localStorage.getItem("deice_schedule") || "evening",
+      alertTime1: localStorage.getItem("deice_alert_time_1") || "17:00",
+      alertTime2: localStorage.getItem("deice_alert_time_2") || "",
       alertPostcode: localStorage.getItem("deice_alert_postcode") || "",
       alertDeparture: localStorage.getItem("deice_alert_departure") || ""
     };
@@ -87,11 +112,23 @@ function loadSettings() {
     return {
       postcode: "",
       departure: "07:30",
-      schedule: "evening",
+      alertTime1: "17:00",
+      alertTime2: "",
       alertPostcode: "",
       alertDeparture: ""
     };
   }
+}
+
+function getSelectedAlertTimes() {
+  const times = [];
+  if (elements.alertTime1.value) {
+    times.push(elements.alertTime1.value);
+  }
+  if (elements.alertTime2.value && !times.includes(elements.alertTime2.value)) {
+    times.push(elements.alertTime2.value);
+  }
+  return times.length > 0 ? times : ["17:00"];
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -121,25 +158,30 @@ function getTargetWindow(departureTime) {
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const depMinutes = depHour * 60 + depMin;
 
-  const targetMorning = new Date(now);
-  let labelPrefix = "This Morning";
-
-  if (nowMinutes >= depMinutes) {
-    targetMorning.setDate(targetMorning.getDate() + 1);
-    labelPrefix = "Tomorrow Morning";
+  const targetDate = new Date(now);
+  const isTomorrow = nowMinutes > depMinutes + 15;
+  if (isTomorrow) {
+    targetDate.setDate(targetDate.getDate() + 1);
   }
 
-  const prevEvening = new Date(targetMorning);
-  prevEvening.setDate(prevEvening.getDate() - 1);
-
   const endHour = Math.min(23, depMin > 0 ? depHour + 1 : depHour);
-  const startStr = `${formatDateYMD(prevEvening)}T18:00`;
-  const endStr = `${formatDateYMD(targetMorning)}T${String(endHour).padStart(2, "0")}:00`;
+  const targetYMD = formatDateYMD(targetDate);
 
+  if (depHour < 12) {
+    const prevEvening = new Date(targetDate);
+    prevEvening.setDate(prevEvening.getDate() - 1);
+    return {
+      startStr: `${formatDateYMD(prevEvening)}T18:00`,
+      endStr: `${targetYMD}T${String(endHour).padStart(2, "0")}:00`,
+      windowLabel: `${isTomorrow ? "Tomorrow Morning" : "This Morning"} · By ${departureTime}`
+    };
+  }
+
+  const startHour = Math.max(0, endHour - 6);
   return {
-    startStr,
-    endStr,
-    windowLabel: `${labelPrefix} · By ${departureTime}`
+    startStr: `${targetYMD}T${String(startHour).padStart(2, "0")}:00`,
+    endStr: `${targetYMD}T${String(endHour).padStart(2, "0")}:00`,
+    windowLabel: `${isTomorrow ? "Tomorrow" : "Today"} · By ${departureTime}`
   };
 }
 
@@ -288,7 +330,7 @@ function evaluateFrostRisk(weatherData, departureTime) {
     if (triggerType === "freezing-fog") {
       reason = `Freezing fog or wintry precipitation forecast around ${definiteIceHour.clock}, dropping to ${coldest.temp.toFixed(1)}°C. Allow extra time to clear thick ice.`;
     } else if (triggerType === "wet-freeze") {
-      reason = `Evening moisture followed by freezing air (${coldest.temp.toFixed(1)}°C) from ${definiteIceHour.clock}. Standing water on glass is likely to freeze solid.`;
+      reason = `Earlier moisture followed by freezing air (${coldest.temp.toFixed(1)}°C) from ${definiteIceHour.clock}. Standing water on glass is likely to freeze solid.`;
     } else {
       reason = `Air temperatures drop to ${coldest.temp.toFixed(1)}°C with moisture in the air from ${definiteIceHour.clock}. Expect a frozen windscreen.`;
     }
@@ -305,7 +347,7 @@ function evaluateFrostRisk(weatherData, departureTime) {
     icon = "🌫️";
     reason = `Temperatures dip to ${coldest.temp.toFixed(1)}°C around ${coldest.clock} with patchy cloud or light wind. Exposed cars could pick up light frost.`;
   } else if (coldest.temp <= 4.0 && coldest.cloud >= 80) {
-    reason = `Chilly overnight (${coldest.temp.toFixed(1)}°C), but heavy cloud cover (${Math.round(coldest.cloud)}%) acts like a blanket and should stop frost forming.`;
+    reason = `Chilly (${coldest.temp.toFixed(1)}°C), but heavy cloud cover (${Math.round(coldest.cloud)}%) acts like a blanket and should stop frost forming.`;
   }
 
   const lastTwo = hours.slice(-2);
@@ -317,9 +359,9 @@ function evaluateFrostRisk(weatherData, departureTime) {
   if (likelyThawing) {
     verdict = "borderline";
     title = "BORDERLINE";
-    subtitle = "Overnight frost likely thawing";
+    subtitle = "Earlier frost likely thawing";
     icon = "🌤️";
-    reason = `Frost may form overnight (low ${coldest.temp.toFixed(1)}°C), but temperatures rise above 3°C before ${departureTime}, so it should be melting by the time you leave.`;
+    reason = `Frost may form earlier (low ${coldest.temp.toFixed(1)}°C), but temperatures rise above 3°C before ${departureTime}, so it should be melting by the time you leave.`;
   }
 
   return {
@@ -360,13 +402,6 @@ function setAlertMessage(text, isError = false) {
   elements.alertMessage.classList.toggle("error", isError);
 }
 
-function setScheduleUI(schedule) {
-  selectedSchedule = schedule;
-  elements.scheduleButtons.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.schedule === schedule);
-  });
-}
-
 function updateAlertsUI(isActive) {
   elements.alertStatusPill.textContent = isActive ? "Active" : "Off";
   elements.alertStatusPill.classList.toggle("active", isActive);
@@ -405,7 +440,7 @@ async function resolveCurrentLocation() {
   return loc;
 }
 
-async function syncSubscriptionToWorker(subscription, location, departure, schedule) {
+async function syncSubscriptionToWorker(subscription, location, departure, alertTimes, sendConfirmation) {
   const response = await fetch(`${WORKER_URL}/subscribe`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -415,7 +450,8 @@ async function syncSubscriptionToWorker(subscription, location, departure, sched
       lat: location.lat,
       lon: location.lon,
       departure,
-      schedule
+      alertTimes,
+      sendConfirmation
     })
   });
 
@@ -466,18 +502,20 @@ async function enableAlerts() {
       });
     }
 
+    const alertTimes = getSelectedAlertTimes();
     const result = await syncSubscriptionToWorker(
       sub,
       location,
       elements.departureInput.value,
-      selectedSchedule
+      alertTimes,
+      true
     );
 
     activeSubscription = sub;
     updateAlertsUI(true);
 
     if (result.pushOk) {
-      setAlertMessage("Alerts active — check for your confirmation notification!");
+      setAlertMessage(`Alerts active for ${alertTimes.join(" & ")}!`);
     } else {
       setAlertMessage(`Alerts saved (push status ${result.pushStatus}). Try Send Test Alert.`, true);
     }
@@ -554,6 +592,30 @@ async function sendTestAlert() {
   }
 }
 
+async function handleAlertTimeChange() {
+  saveAlertTimes(elements.alertTime1.value, elements.alertTime2.value);
+
+  if (!activeSubscription) {
+    return;
+  }
+
+  try {
+    const location = await resolveCurrentLocation();
+    const alertTimes = getSelectedAlertTimes();
+    setAlertMessage("Saving alert times...");
+    await syncSubscriptionToWorker(
+      activeSubscription,
+      location,
+      elements.departureInput.value,
+      alertTimes,
+      false
+    );
+    setAlertMessage(`Alert times updated (${alertTimes.join(" & ")}).`);
+  } catch (error) {
+    setAlertMessage(error.message || "Could not update alert times.", true);
+  }
+}
+
 async function initPushState() {
   if (isIOSDevice() && !isRunningStandalone()) {
     elements.alertHint.textContent =
@@ -598,7 +660,13 @@ async function runLiveCheck(postcode, departure, isManualSubmit = false) {
     if (isManualSubmit && activeSubscription) {
       const prev = loadSettings();
       if (prev.alertPostcode !== location.label || prev.alertDeparture !== departure) {
-        await syncSubscriptionToWorker(activeSubscription, location, departure, selectedSchedule);
+        await syncSubscriptionToWorker(
+          activeSubscription,
+          location,
+          departure,
+          getSelectedAlertTimes(),
+          false
+        );
         setAlertMessage(`Alerts updated for ${location.label} (leaving ${departure}).`);
       }
     }
@@ -615,43 +683,20 @@ elements.form.addEventListener("submit", (event) => {
   runLiveCheck(elements.postcodeInput.value, elements.departureInput.value, true);
 });
 
-elements.scheduleButtons.forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const nextSchedule = btn.dataset.schedule;
-    if (nextSchedule === selectedSchedule) {
-      return;
-    }
-
-    setScheduleUI(nextSchedule);
-    saveSchedule(nextSchedule);
-
-    if (activeSubscription) {
-      try {
-        const location = await resolveCurrentLocation();
-        setAlertMessage("Updating alert schedule...");
-        await syncSubscriptionToWorker(
-          activeSubscription,
-          location,
-          elements.departureInput.value,
-          nextSchedule
-        );
-        setAlertMessage("Alert schedule updated!");
-      } catch (error) {
-        setAlertMessage(error.message || "Could not update schedule.", true);
-      }
-    }
-  });
-});
-
+elements.alertTime1.addEventListener("change", handleAlertTimeChange);
+elements.alertTime2.addEventListener("change", handleAlertTimeChange);
 elements.enableAlertsBtn.addEventListener("click", enableAlerts);
 elements.disableAlertsBtn.addEventListener("click", disableAlerts);
 elements.testAlertBtn.addEventListener("click", sendTestAlert);
 
 createParticles();
+populateAlertTimeOptions();
 
 const saved = loadSettings();
 elements.departureInput.value = saved.departure;
-setScheduleUI(saved.schedule);
+elements.alertTime1.value = saved.alertTime1;
+elements.alertTime2.value = saved.alertTime2;
+
 if (saved.postcode) {
   elements.postcodeInput.value = saved.postcode;
   runLiveCheck(saved.postcode, saved.departure, false);
