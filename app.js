@@ -15,11 +15,8 @@ const elements = {
   metricTemp: document.getElementById("metric-temp"),
   metricDew: document.getElementById("metric-dew"),
   metricCloud: document.getElementById("metric-cloud"),
-  metricWind: document.getElementById("metric-wind"),
-  demoButtons: document.querySelectorAll(".demo-btn")
+  metricWind: document.getElementById("metric-wind")
 };
-
-let lastLiveResult = null;
 
 function createParticles() {
   const count = 26;
@@ -308,42 +305,6 @@ function renderResult(result, locationText) {
   }
 }
 
-function setActiveDemoButton(mode) {
-  elements.demoButtons.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.mode === mode);
-  });
-}
-
-const demoStates = {
-  yes: {
-    verdict: "yes",
-    title: "YES",
-    subtitle: "Defrost needed — frost likely",
-    icon: "❄️",
-    windowLabel: "Preview Mode · By 07:30",
-    reason: "Clear skies (8% cloud) and calm winds (3 mph) from 02:00 allow glass to drop below freezing even near 1.2°C.",
-    metrics: { temp: "1.2°C", dew: "0.4°C", cloud: "8%", wind: "3 mph" }
-  },
-  borderline: {
-    verdict: "borderline",
-    title: "BORDERLINE",
-    subtitle: "Allow 5 extra minutes just in case",
-    icon: "🌫️",
-    windowLabel: "Preview Mode · By 07:30",
-    reason: "Temperatures dip to 2.6°C around 05:00 with patchy cloud and a gentle breeze. Exposed windscreens could pick up light frost.",
-    metrics: { temp: "2.6°C", dew: "1.3°C", cloud: "48%", wind: "6 mph" }
-  },
-  no: {
-    verdict: "no",
-    title: "NO",
-    subtitle: "All clear — no defrost expected",
-    icon: "🌙",
-    windowLabel: "Preview Mode · By 07:30",
-    reason: "Overnight low stays at 6.4°C with heavy cloud cover (92%) acting as a blanket. No scraping needed.",
-    metrics: { temp: "6.4°C", dew: "4.1°C", cloud: "92%", wind: "11 mph" }
-  }
-};
-
 async function runLiveCheck(postcode, departure) {
   elements.statusMessage.textContent = "";
   elements.checkBtn.disabled = true;
@@ -357,9 +318,6 @@ async function runLiveCheck(postcode, departure) {
 
     saveSettings(location.label, departure);
     elements.postcodeInput.value = location.label;
-
-    lastLiveResult = { result, locationText };
-    setActiveDemoButton("live");
     renderResult(result, locationText);
   } catch (error) {
     elements.statusMessage.textContent = error.message || "Something went wrong. Please try again.";
@@ -374,27 +332,6 @@ elements.form.addEventListener("submit", (event) => {
   runLiveCheck(elements.postcodeInput.value, elements.departureInput.value);
 });
 
-elements.demoButtons.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const mode = btn.dataset.mode;
-    setActiveDemoButton(mode);
-
-    if (mode === "live") {
-      if (lastLiveResult) {
-        renderResult(lastLiveResult.result, lastLiveResult.locationText);
-      } else if (elements.postcodeInput.value.trim()) {
-        runLiveCheck(elements.postcodeInput.value, elements.departureInput.value);
-      } else {
-        elements.statusMessage.textContent = "Enter a UK postcode above to load live data.";
-      }
-      return;
-    }
-
-    elements.statusMessage.textContent = "";
-    renderResult(demoStates[mode], "Sample Forecast (Preview)");
-  });
-});
-
 createParticles();
 
 const saved = loadSettings();
@@ -403,6 +340,7 @@ if (saved.postcode) {
   elements.postcodeInput.value = saved.postcode;
   runLiveCheck(saved.postcode, saved.departure);
 }
+
 if (
   "serviceWorker" in navigator &&
   (window.location.protocol === "https:" || window.location.hostname === "localhost")

@@ -1,6 +1,6 @@
 {
-  "name": "FrostCheck",
-  "short_name": "FrostCheck",
+  "name": "De-Ice?",
+  "short_name": "De-Ice?",
   "description": "Overnight UK windscreen frost checker",
   "start_url": "./index.html",
   "scope": "./",
