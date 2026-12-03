@@ -27,7 +27,8 @@ const elements = {
   activeAlertActions: document.getElementById("active-alert-actions"),
   testAlertBtn: document.getElementById("test-alert-btn"),
   disableAlertsBtn: document.getElementById("disable-alerts-btn"),
-  alertMessage: document.getElementById("alert-message")
+  alertMessage: document.getElementById("alert-message"),
+  demoButtons: document.querySelectorAll(".demo-btn")
 };
 
 let lastLocation = null;
@@ -653,8 +654,10 @@ async function runLiveCheck(postcode, departure, isManualSubmit = false) {
     const result = evaluateFrostRisk(weatherData, departure);
     const locationText = `${location.label} · ${location.area}`;
 
-    saveSettings(location.label, departure);
+saveSettings(location.label, departure);
     elements.postcodeInput.value = location.label;
+    lastLiveResult = { result, locationText };
+    setActiveDemoButton("live");
     renderResult(result, locationText);
 
     if (isManualSubmit && activeSubscription) {
@@ -688,6 +691,63 @@ elements.alertTime2.addEventListener("change", handleAlertTimeChange);
 elements.enableAlertsBtn.addEventListener("click", enableAlerts);
 elements.disableAlertsBtn.addEventListener("click", disableAlerts);
 elements.testAlertBtn.addEventListener("click", sendTestAlert);
+
+function setActiveDemoButton(mode) {
+  elements.demoButtons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
+}
+
+const demoStates = {
+  yes: {
+    verdict: "yes",
+    title: "YES",
+    subtitle: "Defrost needed — frost likely",
+    icon: "❄️",
+    windowLabel: "Preview Mode · By 07:30",
+    reason: "Clear skies (8% cloud) and calm winds (3 mph) from 02:00 allow glass to drop below freezing even near 1.2°C.",
+    metrics: { temp: "1.2°C", dew: "0.4°C", cloud: "8%", wind: "3 mph" }
+  },
+  borderline: {
+    verdict: "borderline",
+    title: "BORDERLINE",
+    subtitle: "Allow 5 extra minutes just in case",
+    icon: "🌫️",
+    windowLabel: "Preview Mode · By 07:30",
+    reason: "Temperatures dip to 2.6°C around 05:00 with patchy cloud and a gentle breeze. Exposed windscreens could pick up light frost.",
+    metrics: { temp: "2.6°C", dew: "1.3°C", cloud: "48%", wind: "6 mph" }
+  },
+  no: {
+    verdict: "no",
+    title: "NO",
+    subtitle: "All clear — no defrost expected",
+    icon: "🌙",
+    windowLabel: "Preview Mode · By 07:30",
+    reason: "Overnight low stays at 6.4°C with heavy cloud cover (92%) acting as a blanket. No scraping needed.",
+    metrics: { temp: "6.4°C", dew: "4.1°C", cloud: "92%", wind: "11 mph" }
+  }
+};
+
+elements.demoButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const mode = btn.dataset.mode;
+    setActiveDemoButton(mode);
+
+    if (mode === "live") {
+      if (lastLiveResult) {
+        renderResult(lastLiveResult.result, lastLiveResult.locationText);
+      } else if (elements.postcodeInput.value.trim()) {
+        runLiveCheck(elements.postcodeInput.value, elements.departureInput.value, false);
+      } else {
+        elements.statusMessage.textContent = "Enter a UK postcode above to load live data.";
+      }
+      return;
+    }
+
+    elements.statusMessage.textContent = "";
+    renderResult(demoStates[mode], "Sample Forecast (Preview)");
+  });
+});
 
 createParticles();
 populateAlertTimeOptions();
